@@ -1,6 +1,15 @@
+<img src="docs/icon.png" width="88" align="right" alt="AV1Fix icon">
+
 # AV1Fix
 
 **AV1 → H.264 video converter for Android that runs entirely on the phone.**
+
+<p align="center">
+  <img src="docs/screenshots/main.png" width="30%" alt="Launch card: newest video, Convert / Choose another video">
+  <img src="docs/screenshots/converting.png" width="30%" alt="Converting">
+  <img src="docs/screenshots/done.png" width="30%" alt="Done: saved to Movies/AV1Fix">
+</p>
+<p align="center"><sub>AV1Fix 1.0 — launch card (newest video offered automatically), converting, done. Android 14 screenshot.</sub></p>
 
 Instagram and TikTok often hand you **AV1** (`video/av01`) video downloads. WhatsApp and Messenger
 refuse to send them. AV1Fix converts them on-device into a plain **H.264 + AAC-LC MP4** those
