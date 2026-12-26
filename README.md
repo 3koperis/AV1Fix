@@ -21,6 +21,9 @@ apps (and every gallery) accept, using the phone's own hardware video codecs.
 > (SM-G991B, Exynos 2100, Android 15). Every performance number below is a median of repeated
 > on-device runs, not an estimate.
 
+> **Project status: finished.** This is a personal project that has fulfilled its purpose.
+> **No further updates are planned** — issues and pull requests may not be answered.
+
 ## What this app is supposed to be — scope, provenance, limitations
 
 **Purpose.** AV1Fix was built as a personal utility for one concrete annoyance: Instagram/TikTok
