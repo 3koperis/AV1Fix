@@ -519,7 +519,8 @@ public final class Engine {
 
     /**
      * Decode the source audio track and re-encode it as plain AAC-LC (44.1/48 kHz, same channels)
-     * because raw-copied Instagram audio is often HE-AAC (SBR) which some receivers reject.
+     * because the source audio is often HE-AAC (SBR) and passthrough of that trips strict
+     * media validators.
      * The encoded frames are buffered (a few hundred KB) because MediaMuxer needs every track's
      * format before start().
      */

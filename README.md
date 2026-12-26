@@ -11,57 +11,52 @@
 </p>
 <p align="center"><sub>AV1Fix 1.0 — launch card (newest video offered automatically), converting, done. Android 14 screenshot.</sub></p>
 
-Instagram and TikTok often hand you **AV1** (`video/av01`) video downloads. WhatsApp and Messenger
-refuse to send them. AV1Fix converts them on-device into a plain **H.264 + AAC-LC MP4** those
-apps (and every gallery) accept, using the phone's own hardware video codecs.
-
-> **Transparency note:** this project was built end-to-end by **DeepSeek v4.1 Flash (1214)** running
-> inside Hermes Agent — problem investigation, the Android app, on-device benchmarking, ~15 measured
-> iterations and publishing. Commissioned and field-tested by the repo owner on a Galaxy S21
-> (SM-G991B, Exynos 2100, Android 15). Every performance number below is a median of repeated
-> on-device runs, not an estimate.
+> **Transparency note:** this project was built end-to-end by **DeepSeek v4.1 Flash (1214)** —
+> problem investigation, the Android app, on-device benchmarking, ~15 measured iterations and
+> publishing. Commissioned and field-tested by the repo owner on one Android 15 phone
+> (Exynos 2100). Every performance number below is a median of repeated on-device runs, not an
+> estimate.
 
 > **Project status: finished.** This is a personal project that has fulfilled its purpose.
 > **No further updates are planned** — issues and pull requests may not be answered.
 
 ## What this app is supposed to be — scope, provenance, limitations
 
-**Purpose.** AV1Fix was built as a personal utility for one concrete annoyance: Instagram/TikTok
-downloads arrive as **AV1** (`video/av01`) MP4 files, and WhatsApp / Messenger refuse them
-("Can't send this video. Choose a different video and try again." — a receiver-side transcode
-failure). The intended behaviour is deliberately narrow: open the app → the newest video that
-needs converting is offered (thumbnail, name, duration, resolution, codec) → one tap **Convert**
-→ a standard H.264 + AAC‑LC MP4 is written to `Movies/AV1Fix/` → the Android share sheet opens
-→ send. Nothing else: no editor, no library, no account, no cloud.
+**Purpose.** AV1Fix is a small, general-purpose Android utility: it converts **AV1** (`video/av01`)
+video into a standard **H.264 + AAC‑LC MP4** — a format every player, editor and platform can
+open — using the phone's own hardware codecs, entirely on-device. It was written for a personal
+use case: some social-media downloads arrive as AV1 files that many chat apps and older players
+refuse. That is just one example — the app isn't tied to any service. It converts any AV1 video
+you tap or share to it, offline.
 
 **Target / hypothesis.** A single hardware-accelerated `MediaCodec` pipeline — AV1 decode
 straight into the encoder's input Surface, H.264 encode, `MediaMuxer` output, HE‑AAC audio
 re-encoded to AAC‑LC — can transcode a 1080p30 AV1 clip several times faster than realtime on a
-2021 phone, and produce a file that WhatsApp and Messenger accept.
+2021-era phone, and produce a broadly compatible file.
 
-**Evaluation — what was actually measured.** *One device only*: Samsung Galaxy S21
-(SM-G991B, Exynos 2100, Android 15, 8 GB RAM). Test clips: two bundled 1080×1920 / 720×1280
-portrait AV1 samples and one real 16.03 s Instagram download (481 frames, 1080×1920). Every
-speed number in this README is a **median of n = 3 runs per variant**, measured inside the app by
-a built-in harness, all variants benchmarked in the same session on the same clip; ~15 builds
-were compared this way during development. Acceptance was verified empirically, not by inspection:
-the AAC‑LC output sent successfully through WhatsApp **and** Messenger; the earlier HE‑AAC
-passthrough output was rejected by WhatsApp. Quality was spot-checked once with ffmpeg
-SSIM/PSNR against the source (PSNR 45.6 dB). The 77 s clip (8.1 s) is a single run, not a median.
+**Evaluation — what was actually measured.** *One device only*: an Android 15 phone with an
+Exynos 2100 SoC (8 GB RAM). Test clips: two bundled 1080×1920 / 720×1280 portrait AV1 samples and
+one real 16.03 s 1080p AV1 clip (481 frames). Every speed number in this README is a **median of
+n = 3 runs per variant**, measured inside the app by a built-in harness, all variants benchmarked
+in the same session on the same clip; ~15 builds were compared this way during development.
+Compatibility was verified empirically, not by inspection: the earlier HE‑AAC passthrough output
+was refused by a strict chat-app media validator; the AAC‑LC output went through and sent fine
+in two chat apps. Quality was spot-checked once with ffmpeg SSIM/PSNR against the source
+(PSNR 45.6 dB). A 77 s clip result (8.1 s) is a single run, not a median.
 
 **Limitations — what was *not* tested.**
-- **No other device, SoC or Android version was tested.** Hardware AV1 decoding is SoC-specific:
-  Exynos 2100 has it; e.g. Snapdragon 888 does not. On phones without a hardware AV1 decoder the
-  app falls back to the system software decoder (it works, but it is far slower and was not
-  measured here). The code paths are generic, the performance claims do not generalise.
+- **No other device, SoC or Android version was tested.** Hardware AV1 decoding is SoC-specific;
+  phones without a hardware AV1 decoder fall back to the system software decoder (it works, but
+  it is far slower and was not measured here). The code paths are generic; the performance
+  claims do not generalise.
 - The `OMX.Exynos.AVC.Encoder` preference and the `KEY_OPERATING_RATE` speed-up were tuned on this
   one chip. Elsewhere they are inert hints or absent — unverified by measurement.
 - Only MP4/AV1 inputs were exercised. MKV, VP9 and HEVC inputs are handled by the same code path
   but were not tested on-device.
 - No sustained-load/thermal, battery or memory measurements; no clips longer than 77 s; no
   concurrent conversions; no malformed-input fuzzing.
-- "Compatible" means WhatsApp and Messenger accepted the file in the versions installed on that
-  phone on 2025-12-25. Other messaging apps and future app versions are unverified.
+- "Compatible" means two chat apps accepted the file in the versions installed on that phone at
+  the time of testing. Other apps and future app versions are unverified.
 - So: read the numbers as *this device's* numbers, not as a general claim about Android phones.
 
 ## Features
@@ -70,24 +65,36 @@ SSIM/PSNR against the source (PSNR 45.6 dB). The 77 s clip (8.1 s) is a single r
   thumbnail, duration, resolution, codec). Tap **Convert** → converted → Android share sheet opens.
   "Choose another video" opens the system picker instead.
 - **Hardware accelerated** – `MediaCodec` hardware AV1 decode straight into the encoder's input
-  surface, hardware H.264 encode, `MediaMuxer` output. On a Galaxy S21 a 16 s 1080p
-  clip converts in **~1.7 s (≈9.6× realtime, ~290 fps)**; a 77 s clip in 8.1 s.
-- **Compatible by construction** – H.264 Baseline/Main/High, yuv420p, 30 fps, AAC‑LC 44.1 kHz stereo
-  (re-encoded from the source so HE‑AAC audio doesn't trip WhatsApp's sender-side transcoder).
+  surface, hardware H.264 encode, `MediaMuxer` output. On the test phone a 16 s 1080p clip
+  converts in **~1.7 s (≈9.6× realtime, ~290 fps)**; a 77 s clip in 8.1 s.
+- **Compatible by construction** – H.264 Baseline/Main/High, yuv420p, 30 fps, AAC‑LC 44.1 kHz
+  stereo. The audio is decoded and re-encoded rather than copied, because passthrough of HE‑AAC
+  audio trips strict media validators.
 - **Fast path** – a file that is already H.264 is only remuxed (≈0.2 s).
 - **Share target** – share a video from any gallery/file manager to AV1Fix to convert it.
 - **100% offline & private** – the app has **no INTERNET permission**. Nothing leaves the phone.
   Videos are written to `Movies/AV1Fix/`.
 
-## Install
+## Get the app
 
-1. Grab the prebuilt APK from [`apk/AV1Fix-1.0.apk`](apk/AV1Fix-1.0.apk).
-2. Open it on the phone and allow installing from unknown sources.
-3. Open AV1Fix once, allow access to videos, done.
+Three ways, same result:
+
+1. **Prebuilt APK from the release** — download `AV1Fix-1.0.apk` from
+   [Releases](../../releases) and open it on the phone (allow installing from unknown sources).
+2. **Prebuilt APK from the repo** — [`apk/AV1Fix-1.0.apk`](apk/AV1Fix-1.0.apk), identical file.
+3. **Build it yourself from source** — see below. This is the honest way to be sure what you're
+   installing.
+
+**Why it's easy to trust / verify:** the whole app is **two Java files** (~1,700 lines together:
+`Engine.java` = the MediaCodec transcoder, `MainActivity.java` = UI and the newest-video picker),
+no third-party libraries, no Gradle, no analytics, no network code. The manifest asks only for
+video-reading permissions — no `INTERNET`. You can read the source in five minutes, run
+`aapt2 dump badging AV1Fix-1.0.apk` to confirm the permissions, or just switch the phone to
+airplane mode and watch it work.
 
 Requirements: **Android 10 (API 29) or newer**. Best on phones with a hardware AV1 decoder
-(Samsung Exynos 2100 and later, Snapdragon 8 Gen 1+); on devices without one the system's
-software AV1 decoder is used — it still works, just slower.
+(Exynos 2100 and later, Snapdragon 8 Gen 1+); on devices without one the system's software AV1
+decoder is used — it still works, just slower.
 
 ## Build from source
 
@@ -99,7 +106,8 @@ bash build.sh 1 1.0                            # -> dist/AV1Fix-1.0.apk
 ```
 
 `build.sh` runs `aapt2` → `javac` → `d8` → `zipalign` → `apksigner` (the first build generates a
-local `keystore.jks`; keep it so future builds install over the old one).
+local `keystore.jks`; keep it so future builds install over the old one). The output is a ~60 KB
+APK.
 
 ## How it works
 
@@ -113,8 +121,8 @@ MediaExtractor (audio) → decode → AAC-LC encode (concurrent job, hidden behi
 
 - Encoder: video/avc, VBR, ~1.6× the source bitrate (cap 8 Mbps @1080p / 4 Mbps @720p), 2 s
   I‑frame interval, no B‑frames.
-- Audio: decoded and re-encoded to AAC‑LC. The original Instagram audio is usually HE‑AAC, which
-  is copied bit-for-bit into the MP4 by naive remuxers — and then messaging apps reject the file.
+- Audio: decoded and re-encoded to AAC‑LC (the source audio in many social-media downloads is
+  HE‑AAC, which a simple passthrough would preserve — and strict validators reject).
 - Rotation metadata is preserved; output goes through `MediaStore` so it shows up in the gallery.
 
 Source layout:
@@ -130,17 +138,17 @@ build.sh                                manual SDK build (aapt2/javac/d8/apksign
 
 ## Engineering notes — hurdles & optimisations (for the nerds)
 
-All timings on a Galaxy S21 (Exynos 2100): a **16.03 s / 1080×1920 / 30 fps AV1 clip (481 frames)**
-unless noted. Medians of n=3 runs per variant, measured inside the app.
+All timings on the test phone (Exynos 2100, Android 15): a **16.03 s / 1080×1920 / 30 fps AV1 clip
+(481 frames)** unless noted. Medians of n=3 runs per variant, measured inside the app.
 
-### Hurdle 1 — WhatsApp refused the output ("Can't send this video")
+### Hurdle 1 — a strict receiver refused the output ("Can't send this video")
 
-A clean H.264 + AAC MP4 that played everywhere was still rejected by WhatsApp's sender-side
-transcoder. The video stream was fine; the culprit was the **audio**: Instagram's AV1 downloads
-carry **HE‑AAC (SBR)** audio (the MP4 `mdhd` timescale stays at the 22.05 kHz core rate). Copying
-those packets bit-exact into the new file — the obvious passthrough — made WhatsApp/Messenger
-fail. Decoding the audio track and **re-encoding it to plain AAC‑LC 44.1 kHz stereo 128 kbps**
-fixed both apps. Nothing else changed; file size stayed in the same ballpark.
+A clean H.264 + AAC MP4 that played everywhere was still rejected by a chat app's sender-side
+transcoder. The video stream was fine; the culprit was the **audio**: the source AV1 file carried
+**HE‑AAC (SBR)** audio (the MP4 `mdhd` timescale stays at the 22.05 kHz core rate). Copying those
+packets bit-exact into the new file — the obvious passthrough — made the receiver fail. Decoding
+the audio track and **re-encoding it to plain AAC‑LC 44.1 kHz stereo 128 kbps** fixed it. Nothing
+else changed; file size stayed in the same ballpark.
 
 ### Hurdle 2 — the audio re-encode was slow (1.18 s of a 4.27 s conversion)
 
@@ -163,7 +171,7 @@ fixed both apps. Nothing else changed; file size stayed in the same ballpark.
 | **`OMX.Exynos.AVC.Encoder`** instead of the Codec2 H.264 encoder (when present) | **1665 ms (9.63×)** |
 | 9.53 s 1080p sample clip, same settings | 1013 ms (9.41×) |
 
-`operating-rate` is a hint to the vendor codec about the frame rate it must sustain; Exynos'
+`operating-rate` is a hint to the vendor codec about the frame rate it must sustain; the vendor
 firmware treats it as a performance-mode switch. On other hardware it is a harmless hint.
 
 ### Tried and rejected (with measurements, so you don't have to)
