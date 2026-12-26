@@ -21,6 +21,46 @@ apps (and every gallery) accept, using the phone's own hardware video codecs.
 > (SM-G991B, Exynos 2100, Android 15). Every performance number below is a median of repeated
 > on-device runs, not an estimate.
 
+## What this app is supposed to be — scope, provenance, limitations
+
+**Purpose.** AV1Fix was built as a personal utility for one concrete annoyance: Instagram/TikTok
+downloads arrive as **AV1** (`video/av01`) MP4 files, and WhatsApp / Messenger refuse them
+("Can't send this video. Choose a different video and try again." — a receiver-side transcode
+failure). The intended behaviour is deliberately narrow: open the app → the newest video that
+needs converting is offered (thumbnail, name, duration, resolution, codec) → one tap **Convert**
+→ a standard H.264 + AAC‑LC MP4 is written to `Movies/AV1Fix/` → the Android share sheet opens
+→ send. Nothing else: no editor, no library, no account, no cloud.
+
+**Target / hypothesis.** A single hardware-accelerated `MediaCodec` pipeline — AV1 decode
+straight into the encoder's input Surface, H.264 encode, `MediaMuxer` output, HE‑AAC audio
+re-encoded to AAC‑LC — can transcode a 1080p30 AV1 clip several times faster than realtime on a
+2021 phone, and produce a file that WhatsApp and Messenger accept.
+
+**Evaluation — what was actually measured.** *One device only*: Samsung Galaxy S21
+(SM-G991B, Exynos 2100, Android 15, 8 GB RAM). Test clips: two bundled 1080×1920 / 720×1280
+portrait AV1 samples and one real 16.03 s Instagram download (481 frames, 1080×1920). Every
+speed number in this README is a **median of n = 3 runs per variant**, measured inside the app by
+a built-in harness, all variants benchmarked in the same session on the same clip; ~15 builds
+were compared this way during development. Acceptance was verified empirically, not by inspection:
+the AAC‑LC output sent successfully through WhatsApp **and** Messenger; the earlier HE‑AAC
+passthrough output was rejected by WhatsApp. Quality was spot-checked once with ffmpeg
+SSIM/PSNR against the source (PSNR 45.6 dB). The 77 s clip (8.1 s) is a single run, not a median.
+
+**Limitations — what was *not* tested.**
+- **No other device, SoC or Android version was tested.** Hardware AV1 decoding is SoC-specific:
+  Exynos 2100 has it; e.g. Snapdragon 888 does not. On phones without a hardware AV1 decoder the
+  app falls back to the system software decoder (it works, but it is far slower and was not
+  measured here). The code paths are generic, the performance claims do not generalise.
+- The `OMX.Exynos.AVC.Encoder` preference and the `KEY_OPERATING_RATE` speed-up were tuned on this
+  one chip. Elsewhere they are inert hints or absent — unverified by measurement.
+- Only MP4/AV1 inputs were exercised. MKV, VP9 and HEVC inputs are handled by the same code path
+  but were not tested on-device.
+- No sustained-load/thermal, battery or memory measurements; no clips longer than 77 s; no
+  concurrent conversions; no malformed-input fuzzing.
+- "Compatible" means WhatsApp and Messenger accepted the file in the versions installed on that
+  phone on 2025-12-25. Other messaging apps and future app versions are unverified.
+- So: read the numbers as *this device's* numbers, not as a general claim about Android phones.
+
 ## Features
 
 - **One-tap flow** – opening the app offers your newest video that needs converting (with
