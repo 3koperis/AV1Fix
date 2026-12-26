@@ -6,13 +6,19 @@ Instagram and TikTok often hand you **AV1** (`video/av01`) video downloads. What
 refuse to send them. AV1Fix converts them on-device into a plain **H.264 + AAC-LC MP4** those
 apps (and every gallery) accept, using the phone's own hardware video codecs.
 
+> **Transparency note:** this project was built end-to-end by **DeepSeek v4.1 Flash (1214)** running
+> inside Hermes Agent — problem investigation, the Android app, on-device benchmarking, ~15 measured
+> iterations and publishing. Commissioned and field-tested by the repo owner on a Galaxy S21
+> (SM-G991B, Exynos 2100, Android 15). Every performance number below is a median of repeated
+> on-device runs, not an estimate.
+
 ## Features
 
 - **One-tap flow** – opening the app offers your newest video that needs converting (with
   thumbnail, duration, resolution, codec). Tap **Convert** → converted → Android share sheet opens.
   "Choose another video" opens the system picker instead.
 - **Hardware accelerated** – `MediaCodec` hardware AV1 decode straight into the encoder's input
-  surface, hardware H.264 encode, `MediaMuxer` output. On a Galaxy S21 (Exynos 2100) a 16 s 1080p
+  surface, hardware H.264 encode, `MediaMuxer` output. On a Galaxy S21 a 16 s 1080p
   clip converts in **~1.7 s (≈9.6× realtime, ~290 fps)**; a 77 s clip in 8.1 s.
 - **Compatible by construction** – H.264 Baseline/Main/High, yuv420p, 30 fps, AAC‑LC 44.1 kHz stereo
   (re-encoded from the source so HE‑AAC audio doesn't trip WhatsApp's sender-side transcoder).
@@ -55,9 +61,6 @@ MediaExtractor (audio) → decode → AAC-LC encode (concurrent job, hidden behi
 
 - Encoder: video/avc, VBR, ~1.6× the source bitrate (cap 8 Mbps @1080p / 4 Mbps @720p), 2 s
   I‑frame interval, no B‑frames.
-- `MediaFormat.KEY_OPERATING_RATE` (480) + `KEY_PRIORITY 0` on both codecs and preferring the
-  vendor OMX AVC encoder when present (`OMX.Exynos.AVC.Encoder` on Samsung) are the measured
-  speed levers — see the code comments in `Engine.java`.
 - Audio: decoded and re-encoded to AAC‑LC. The original Instagram audio is usually HE‑AAC, which
   is copied bit-for-bit into the MP4 by naive remuxers — and then messaging apps reject the file.
 - Rotation metadata is preserved; output goes through `MediaStore` so it shows up in the gallery.
@@ -73,10 +76,78 @@ apk/AV1Fix-1.0.apk                      prebuilt, signed
 build.sh                                manual SDK build (aapt2/javac/d8/apksigner)
 ```
 
+## Engineering notes — hurdles & optimisations (for the nerds)
+
+All timings on a Galaxy S21 (Exynos 2100): a **16.03 s / 1080×1920 / 30 fps AV1 clip (481 frames)**
+unless noted. Medians of n=3 runs per variant, measured inside the app.
+
+### Hurdle 1 — WhatsApp refused the output ("Can't send this video")
+
+A clean H.264 + AAC MP4 that played everywhere was still rejected by WhatsApp's sender-side
+transcoder. The video stream was fine; the culprit was the **audio**: Instagram's AV1 downloads
+carry **HE‑AAC (SBR)** audio (the MP4 `mdhd` timescale stays at the 22.05 kHz core rate). Copying
+those packets bit-exact into the new file — the obvious passthrough — made WhatsApp/Messenger
+fail. Decoding the audio track and **re-encoding it to plain AAC‑LC 44.1 kHz stereo 128 kbps**
+fixed both apps. Nothing else changed; file size stayed in the same ballpark.
+
+### Hurdle 2 — the audio re-encode was slow (1.18 s of a 4.27 s conversion)
+
+- Decoder → AAC encoder through MediaCodec's software Codec2 AAC components costs ~1–3 ms **per
+  buffer hop** (a 16 s track is ~690 frames; the piping alone took 1.2–2.6 s regardless of CPU).
+- `MediaMuxer` needs every track's format **before** `start()`, so the AAC encoder's output format
+  must exist before the muxer opens — the audio job is started first, its encoder output format is
+  awaited via a `CountDownLatch`, and then it **keeps running concurrently** with the video loop
+  (callbacks on their own HandlerThreads, encoded packets buffered in memory).
+- Net effect: the audio work disappears behind the video (~90 ms left: writing the packets).
+
+### Hurdle 3 — the video pipeline itself (2.78 s → 1.67 s for 16 s)
+
+| change | 16 s clip, median |
+|---|---|
+| baseline: `c2.exynos.av1.decoder` → `c2.exynos.h264.encoder`, sync threads, B-frames 0, AAC-LC audio | 2784 ms (5.76×) |
+| async `MediaCodec.Callback` pipeline | ≈ same |
+| **`KEY_OPERATING_RATE=240–480` + `KEY_PRIORITY=0` on BOTH encoder and decoder formats** | **1823 ms (8.80×)** |
+| encoder-only or decoder-only operating-rate | 2243 / 2776 ms — the gain needs both |
+| **`OMX.Exynos.AVC.Encoder`** instead of the Codec2 H.264 encoder (when present) | **1665 ms (9.63×)** |
+| 9.53 s 1080p sample clip, same settings | 1013 ms (9.41×) |
+
+`operating-rate` is a hint to the vendor codec about the frame rate it must sustain; Exynos'
+firmware treats it as a performance-mode switch. On other hardware it is a harmless hint.
+
+### Tried and rejected (with measurements, so you don't have to)
+
+- **Chunked parallel video** (split into N keyframe-aligned segments, N decode→encode pipelines,
+  merge via a second mux pass): 10–15 % *slower* (3064–3271 ms vs 2778) — the hardware codec
+  instances serialise. Sparse-GOP sources can't even be split (`SEEK_TO_NEXT_SYNC` lands on the
+  same keyframe).
+- Profile Baseline/Main (±3 %), I‑frame interval 10 s (no gain), bitrate ×0.8 (no gain),
+  operating-rate 960 (no gain over 480), a decoding-only ImageReader diagnostic (misleadingly slow).
+- Audio pre-pass with a polling loop instead of callbacks: 4.5 s for 8 s of audio.
+
+### Where the remaining time goes (the measured floor)
+
+Setup ~170 ms (encoder 35 ms, decoder 22 ms, AAC-format wait ~50 ms, extractor/format work) +
+video loop ~1470 ms (**~325 fps**, one hardware decode→encode pipeline) + audio write ~90 ms
+= **1665 ms median = 9.63× realtime**, down from 4266 ms for the first working build (2.56×).
+Output quality check: PSNR 45.6 dB vs the source (the software-encoder path measured 38.7 dB);
+H.264 Baseline L4.0, yuv420p, 30 fps, 481 frames, 16.033 s, AAC‑LC 128 kbps.
+
+### Correctness details worth knowing
+
+- Decoder output: **render when `info.size != 0`** — the EOS flag can ride on the last real frame;
+  dropping EOS buffers loses a frame. After a zero-size EOS buffer, call
+  `encoder.signalEndOfInputStream()`.
+- PTS propagate through the Surface (decoder timestamp → encoder output timestamp); nothing is
+  invented or shifted.
+- `MediaMuxer.setOrientationHint()` carries rotation metadata over.
+- Input `content://` URIs are copied to a cache file first — pickers can hand out non-seekable
+  pipes that `MediaExtractor` can't parse.
+
 ## Compatibility notes
 
 - Works on any Android 10+ phone; the input can be any AV1, HEVC, VP9 or other `MediaCodec`-decodable
-  video in an MP4/MKV container.
+  video in an MP4/MKV container. Codec discovery is generic (`MediaCodecList` → first hardware
+  AV1 decoder / hardware AVC encoder); `OMX.Exynos.AVC.Encoder` is only preferred when present.
 - Output is `video/avc` (level ≤ 4.x for 1080p30) + `audio/mp4a-latm` (AAC‑LC) in MP4.
 - Bits per second and resolution follow the source; files stay in the same size ballpark.
 
