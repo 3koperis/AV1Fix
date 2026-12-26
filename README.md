@@ -17,6 +17,12 @@ phone's own hardware codecs, entirely on-device. Open the app, tap **Convert** o
 offers (your newest one that needs converting), and the Android share sheet opens with the result.
 Works offline; the app has **no INTERNET permission**.
 
+> **Where it came from.** Some social-media downloads (Instagram, TikTok) arrive as AV1
+> (`video/av01`) files, and chat apps like **WhatsApp** and **Messenger** refuse to send them
+> ("Can't send this video. Choose a different video and try again."). That was the original itch:
+> a personal tool to convert those files on the phone and send them. The app itself is general —
+> it converts any AV1 video — but that is the issue it was built to fix.
+
 ## Get the app
 
 Three ways, same result:
@@ -48,16 +54,16 @@ decoder is used — it still works, just slower.
   converts in **~1.7 s (≈9.6× realtime, ~290 fps)**; a 77 s clip in 8.1 s.
 - **Compatible by construction** – H.264 Baseline/Main/High, yuv420p, 30 fps, AAC‑LC 44.1 kHz
   stereo. The audio is decoded and re-encoded rather than copied, because passthrough of HE‑AAC
-  audio trips strict media validators.
+  audio makes WhatsApp reject the file.
 - **Fast path** – a file that is already H.264 is only remuxed (≈0.2 s).
 - **Share target** – share a video from any gallery/file manager to AV1Fix to convert it.
 - **100% offline & private** – nothing leaves the phone; videos are written to `Movies/AV1Fix/`.
 
 ## What this app is supposed to be — scope, provenance, limitations
 
-**Purpose.** AV1Fix was written for a personal use case: some social-media downloads arrive as
-AV1 files that many chat apps and older players refuse. That is just one example — the app isn't
-tied to any service. It converts any AV1 video you tap or share to it, offline.
+**Purpose.** AV1Fix was written to fix one personal annoyance: Instagram/TikTok downloads arrive as
+AV1 files, and WhatsApp/Messenger refuse them. That's the origin — the app isn't tied to any
+service. It converts any AV1 video you tap or share to it, offline.
 
 **Target / hypothesis.** A single hardware-accelerated `MediaCodec` pipeline — AV1 decode
 straight into the encoder's input Surface, H.264 encode, `MediaMuxer` output, HE‑AAC audio
@@ -70,8 +76,8 @@ one real 16.03 s 1080p AV1 clip (481 frames). Every speed number in this README 
 n = 3 runs per variant**, measured inside the app by a built-in harness, all variants benchmarked
 in the same session on the same clip; ~15 builds were compared this way during development.
 Compatibility was verified empirically, not by inspection: the earlier HE‑AAC passthrough output
-was refused by a strict chat-app media validator; the AAC‑LC output went through and sent fine
-in two chat apps. Quality was spot-checked once with ffmpeg SSIM/PSNR against the source
+was refused by WhatsApp ("Can't send this video"); the AAC‑LC output sent fine in WhatsApp **and**
+Messenger. Quality was spot-checked once with ffmpeg SSIM/PSNR against the source
 (PSNR 45.6 dB). A 77 s clip result (8.1 s) is a single run, not a median.
 
 **Limitations — what was *not* tested.**
@@ -85,8 +91,8 @@ in two chat apps. Quality was spot-checked once with ffmpeg SSIM/PSNR against th
   but were not tested on-device.
 - No sustained-load/thermal, battery or memory measurements; no clips longer than 77 s; no
   concurrent conversions; no malformed-input fuzzing.
-- "Compatible" means two chat apps accepted the file in the versions installed on that phone at
-  the time of testing. Other apps and future app versions are unverified.
+- "Compatible" means WhatsApp and Messenger accepted the file in the versions installed on that
+  phone at the time of testing. Other apps and future app versions are unverified.
 - So: read the numbers as *this device's* numbers, not as a general claim about Android phones.
 
 ## Build from source
@@ -114,8 +120,8 @@ MediaExtractor (audio) → decode → AAC-LC encode (concurrent job, hidden behi
 
 - Encoder: video/avc, VBR, ~1.6× the source bitrate (cap 8 Mbps @1080p / 4 Mbps @720p), 2 s
   I‑frame interval, no B‑frames.
-- Audio: decoded and re-encoded to AAC‑LC (the source audio in many social-media downloads is
-  HE‑AAC, which a simple passthrough would preserve — and strict validators reject).
+- Audio: decoded and re-encoded to AAC‑LC (Instagram's AV1 downloads carry HE‑AAC audio, which a
+  simple passthrough would preserve — and WhatsApp rejects).
 - Rotation metadata is preserved; output goes through `MediaStore` so it shows up in the gallery.
 
 Source layout:
@@ -136,12 +142,13 @@ All timings on the test phone (Exynos 2100, Android 15): a **16.03 s / 1080×192
 
 ### Hurdle 1 — a strict receiver refused the output ("Can't send this video")
 
-A clean H.264 + AAC MP4 that played everywhere was still rejected by a chat app's sender-side
-transcoder. The video stream was fine; the culprit was the **audio**: the source AV1 file carried
-**HE‑AAC (SBR)** audio (the MP4 `mdhd` timescale stays at the 22.05 kHz core rate). Copying those
-packets bit-exact into the new file — the obvious passthrough — made the receiver fail. Decoding
-the audio track and **re-encoding it to plain AAC‑LC 44.1 kHz stereo 128 kbps** fixed it. Nothing
-else changed; file size stayed in the same ballpark.
+A clean H.264 + AAC MP4 that played everywhere was still rejected by WhatsApp ("Can't send this
+video. Choose a different video and try again." — its sender-side transcoder failing). The video
+stream was fine; the culprit was the **audio**: Instagram's AV1 downloads carry **HE‑AAC (SBR)**
+audio (the MP4 `mdhd` timescale stays at the 22.05 kHz core rate). Copying those packets bit-exact
+into the new file — the obvious passthrough — made WhatsApp refuse it. Decoding the audio track
+and **re-encoding it to plain AAC‑LC 44.1 kHz stereo 128 kbps** fixed it: the same file then sent
+in WhatsApp and Messenger. Nothing else changed; file size stayed in the same ballpark.
 
 ### Hurdle 2 — the audio re-encode was slow (1.18 s of a 4.27 s conversion)
 
